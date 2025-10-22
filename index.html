@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jogo de Corrida de Carro - 3 Fases</title>
+    <style>
+        body {
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #333;
+            font-family: Arial, sans-serif;
+        }
+        #gameCanvas {
+            border: 2px solid #fff;
+            max-width: 100%;
+            max-height: 100%;
+            background-color: #555;
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 20px;
+            text-shadow: 1px 1px 2px black;
+        }
+        #gameOver, #gameWin {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            display: none;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            background-color: #FF4500;
+            border: none;
+            border-radius: 5px;
+        }
+        button:hover {
+            background-color: #FF6347;
+        }
+        @media (max-width: 600px) {
+            #gameCanvas {
+                width: 100%;
+                height: auto;
+            }
+            #ui {
+                font-size: 16px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">Fase: <span id="level">1</span> | Pontos: <span id="score">0</span> | Velocidade: <span id="speed">Normal</span></div>
+    <canvas id="gameCanvas"></canvas>
+    <div id="gameOver">
+        <h2>Game Over!</h2>
+        <p>Você colidiu!</p>
+        <button onclick="restartGame()">Reiniciar</button>
+    </div>
+    <div id="gameWin">
+        <h2>Parabéns! Você Venceu!</h2>
+        <p>Completou todas as fases!</p>
+        <button onclick="restartGame()">Jogar Novamente</button>
+    </div>
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const uiLevel = document.getElementById('level');
+        const uiScore = document.getElementById('score');
+        const uiSpeed = document.getElementById('speed');
+        const gameOverScreen = document.getElementById('gameOver');
+        const gameWinScreen = document.getElementById('gameWin');
+
+        // Configurações responsivas
+        canvas.width = Math.min(window.innerWidth - 20, 400);
+        canvas.height = Math.min(window.innerHeight - 100, 600);
+
+        // Variáveis do jogo
+        let roadY = 0;
+        let roadSpeed = 5;
+        let player = {
+            x: canvas.width / 2 - 20,
+            y: canvas.height - 80,
+            width: 40,
+            height: 60,
+            speed: 5
+        };
+        let obstacles = [];
+        let collectibles = [];
+        let score = 0;
+        let level = 1;
+        let gameOver = false;
+        let gameWon = false;
+        const maxLevels = 3;
+
+        // Configurações por fase
+        const levels = [
+            { roadSpeed: 5, obstacleFreq: 0.01, collectNeeded: 10, speedLabel: 'Normal' },
+            { roadSpeed: 7, obstacleFreq: 0.015, collectNeeded: 15, speedLabel: 'Rápida' },
+            { roadSpeed: 9, obstacleFreq: 0.02, collectNeeded: 20, speedLabel: 'Extrema' }
+        ];
+
+        // Controles
+        let keys = { right: false, left: false };
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowRight') keys.right = true;
+            if (e.code === 'ArrowLeft') keys.left = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowRight') keys.right = false;
+            if (e.code === 'ArrowLeft') keys.left = false;
+        });
+
+        // Controles para mobile (toque nos lados)
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touchX = e.touches[0].clientX - canvas.getBoundingClientRect().left;
+            if (touchX < canvas.width / 2) keys.left = true;
+            else keys.right = true;
+        });
+        canvas.addEventListener('touchend', () => {
+            keys.left = false;
+            keys.right = false;
+        });
+
+        // Gerar obstáculos (outros carros)
+        function spawnObstacle() {
+            if (Math.random() < levels[level - 1].obstacleFreq) {
+                const lane = Math.floor(Math.random() * 3) * (canvas.width / 3) + (canvas.width / 6 - 20);
+                obstacles.push({
+                    x: lane,
+                    y: -60,
+                    width: 40,
+                    height: 60
+                });
+            }
+        }
+
+        // Gerar coletáveis (moedas ou combustível)
+        function spawnCollectible() {
+            if (Math.random() < 0.005) {
+                const lane = Math.floor(Math.random() * 3) * (canvas.width / 3) + (canvas.width / 6 - 10);
+                collectibles.push({
+                    x: lane,
+                    y: -20,
+                    width: 20,
+                    height: 20
+                });
+            }
+        }
+
+        // Atualizar jogo
+        function update() {
+            if (gameOver || gameWon) return;
+
+            // Movimento do jogador
+            if (keys.right && player.x < canvas.width - player.width) player.x += player.speed;
+            if (keys.left && player.x > 0) player.x -= player.speed;
+
+            // Atualizar estrada
+            roadY += levels[level - 1].roadSpeed;
+            if (roadY >= canvas.height) roadY = 0;
+
+            // Gerar itens
+            spawnObstacle();
+            spawnCollectible();
+
+            // Atualizar obstáculos
+            obstacles.forEach((obs, index) => {
+                obs.y += levels[level - 1].roadSpeed;
+                if (obs.y > canvas.height) obstacles.splice(index, 1);
+                // Colisão
+                if (
+                    player.x < obs.x + obs.width &&
+                    player.x + player.width > obs.x &&
+                    player.y < obs.y + obs.height &&
+                    player.y + player.height > obs.y
+                ) {
+                    gameOver = true;
+                    gameOverScreen.style.display = 'block';
+                }
+            });
+
+            // Atualizar coletáveis
+            collectibles.forEach((col, index) => {
+                col.y += levels[level - 1].roadSpeed;
+                if (col.y > canvas.height) collectibles.splice(index, 1);
+                // Coleta
+                if (
+                    player.x < col.x + col.width &&
+                    player.x + player.width > col.x &&
+                    player.y < col.y + col.height &&
+                    player.y + player.height > col.y
+                ) {
+                    collectibles.splice(index, 1);
+                    score++;
+                    uiScore.textContent = score;
+                    // Avançar fase
+                    if (score >= levels[level - 1].collectNeeded) {
+                        if (level < maxLevels) {
+                            level++;
+                            score = 0;
+                            obstacles = [];
+                            collectibles = [];
+                            uiLevel.textContent = level;
+                            uiScore.textContent = score;
+                            uiSpeed.textContent = levels[level - 1].speedLabel;
+                        } else {
+                            gameWon = true;
+                            gameWinScreen.style.display = 'block';
+                        }
+                    }
+                }
+            });
+
+            // Desenhar
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Estrada
+            ctx.fillStyle = '#808080';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#FFF';
+            for (let i = -canvas.height; i < canvas.height; i += 40) {
+                ctx.fillRect(canvas.width / 2 - 5, (i + roadY) % canvas.height, 10, 20);
+            }
+            // Faixas laterais
+            ctx.strokeStyle = '#FFF';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(canvas.width / 3, 0);
+            ctx.lineTo(canvas.width / 3, canvas.height);
+            ctx.moveTo(canvas.width * 2 / 3, 0);
+            ctx.lineTo(canvas.width * 2 / 3, canvas.height);
+            ctx.stroke();
+
+            // Jogador (carro)
+            ctx.fillStyle = '#FF4500';
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            // Detalhes do carro
+            ctx.fillStyle = '#000';
+            ctx.fillRect(player.x + 5, player.y + 10, 10, 10);
+            ctx.fillRect(player.x + player.width - 15, player.y + 10, 10, 10);
+            ctx.fillRect(player.x + 5, player.y + player.height - 20, 10, 10);
+            ctx.fillRect(player.x + player.width - 15, player.y + player.height - 20, 10, 10);
+
+            // Obstáculos (outros carros)
+            ctx.fillStyle = '#0000FF';
+            obstacles.forEach(obs => {
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                // Detalhes
+                ctx.fillStyle = '#000';
+                ctx.fillRect(obs.x + 5, obs.y + 10, 10, 10);
+                ctx.fillRect(obs.x + obs.width - 15, obs.y + 10, 10, 10);
+                ctx.fillRect(obs.x + 5, obs.y + obs.height - 20, 10, 10);
+                ctx.fillRect(obs.x + obs.width - 15, obs.y + obs.height - 20, 10, 10);
+            });
+
+            // Coletáveis (moedas)
+            ctx.fillStyle = '#FFD700';
+            collectibles.forEach(col => {
+                ctx.beginPath();
+                ctx.arc(col.x + col.width / 2, col.y + col.height / 2, col.width / 2, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            requestAnimationFrame(update);
+        }
+
+        // Reiniciar jogo
+        function restartGame() {
+            player.x = canvas.width / 2 - 20;
+            roadY = 0;
+            obstacles = [];
+            collectibles = [];
+            score = 0;
+            level = 1;
+            gameOver = false;
+            gameWon = false;
+            uiScore.textContent = score;
+            uiLevel.textContent = level;
+            uiSpeed.textContent = levels[0].speedLabel;
+            gameOverScreen.style.display = 'none';
+            gameWinScreen.style.display = 'none';
+            update();
+        }
+
+        // Iniciar jogo
+        uiSpeed.textContent = levels[0].speedLabel;
+        update();
+    </script>
+</body>
+</html>
